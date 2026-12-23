@@ -38,6 +38,10 @@ func tableAwsEc2TargetGroup(_ context.Context) *plugin.Table {
 		},
 		HydrateConfig: []plugin.HydrateConfig{
 			{
+				Func: getAwsEc2TargetGroupAttributes,
+				Tags: map[string]string{"service": "elasticloadbalancing", "action": "DescribeTargetGroupAttributes"},
+			},
+			{
 				Func: getAwsEc2TargetGroupTargetHealthDescription,
 				Tags: map[string]string{"service": "elasticloadbalancing", "action": "DescribeTargetHealth"},
 			},
@@ -144,6 +148,13 @@ func tableAwsEc2TargetGroup(_ context.Context) *plugin.Table {
 				Name:        "health_check_timeout_seconds",
 				Description: "The amount of time, in seconds, during which no response means a failed health check.",
 				Type:        proto.ColumnType_INT,
+			},
+			{
+				Name:        "target_group_attributes",
+				Description: "The target group attributes, including client IP preservation settings.",
+				Type:        proto.ColumnType_JSON,
+				Hydrate:     getAwsEc2TargetGroupAttributes,
+				Transform:   transform.FromField("Attributes"),
 			},
 			{
 				Name:        "target_health_descriptions",
@@ -270,6 +281,28 @@ func getEc2TargetGroup(ctx context.Context, d *plugin.QueryData, _ *plugin.Hydra
 		return op.TargetGroups[0], nil
 	}
 	return nil, nil
+}
+
+func getAwsEc2TargetGroupAttributes(ctx context.Context, d *plugin.QueryData, h *plugin.HydrateData) (interface{}, error) {
+	targetGroup := h.Item.(types.TargetGroup)
+
+	svc, err := ELBV2Client(ctx, d)
+	if err != nil {
+		plugin.Logger(ctx).Error("aws_ec2_target_group.getAwsEc2TargetGroupAttributes", "connection_error", err)
+		return nil, err
+	}
+
+	params := &elasticloadbalancingv2.DescribeTargetGroupAttributesInput{
+		TargetGroupArn: targetGroup.TargetGroupArn,
+	}
+
+	op, err := svc.DescribeTargetGroupAttributes(ctx, params)
+	if err != nil {
+		plugin.Logger(ctx).Error("aws_ec2_target_group.getAwsEc2TargetGroupAttributes", "api_error", err)
+		return nil, err
+	}
+
+	return op, nil
 }
 
 func getAwsEc2TargetGroupTargetHealthDescription(ctx context.Context, d *plugin.QueryData, h *plugin.HydrateData) (interface{}, error) {
